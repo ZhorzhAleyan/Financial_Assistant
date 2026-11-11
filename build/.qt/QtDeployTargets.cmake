@@ -1,0 +1,2 @@
+set(__QT_DEPLOY_TARGET_Financial_Assistant_FILE /Users/zaleyan/CLionProjects/Financial_Assistant/build/Financial_Assistant)
+set(__QT_DEPLOY_TARGET_Financial_Assistant_TYPE EXECUTABLE)

@@ -5,7 +5,6 @@
 
 #include <QSqlDatabase>
 #include <QString>
-#include <QStringList>
 
 #include "Expense.h"
 
@@ -15,7 +14,6 @@
  * Responsibilities:
  *   - own the SQLite connection and create the schema,
  *   - CRUD operations (create / read / update / delete),
- *   - import expenses from a CSV file,
  *   - seed sample data for the demo.
  *
  * The rest of the application only ever sees std::vector<Expense>; no SQL
@@ -52,27 +50,18 @@ public:
     // ---- CRUD (all scoped to the logged-in user) -----------------------
     // ---- CRUD ----------------------------------------------------------
     std::vector<Expense> getAll();                 ///< All rows, ordered by date.
+    bool getAll(std::vector<Expense>& expenses);    ///< Reports read failures explicitly.
     bool add(Expense& expense);                    ///< Inserts; fills expense.id on success.
     bool update(const Expense& expense);           ///< Updates the row with expense.id.
     bool remove(int id);                           ///< Deletes the row with the given id.
 
+    bool beginTransaction();
+    bool commitTransaction();
+    bool rollbackTransaction();
+
     // ---- Bulk / helpers ------------------------------------------------
     bool isEmpty();                                ///< True if the table has no rows.
     int  seedSampleData();                         ///< Inserts demo rows; returns count added.
-
-    /**
-     * @brief Import expenses from a CSV file into the database.
-     *
-     * Expected columns (header row required): date,category,amount,note
-     * Date must be YYYY-MM-DD and amount must be a number >= 0. Rows that fail
-     * validation are skipped (never abort the whole import) and appended to
-     * @p skippedLog with a reason. Ids of inserted rows go to @p importedIds.
-     *
-     * @return Number of rows successfully imported, or -1 if the file could not
-     *         be opened.
-     */
-    int importCsv(const QString& filePath, QStringList* skippedLog = nullptr,
-                  std::vector<int>* importedIds = nullptr);
 
 private:
     QString      m_dbPath;

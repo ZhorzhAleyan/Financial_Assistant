@@ -17,6 +17,23 @@ set(CMAKE_AUTOUIC ON)
 # Network: QPasswordDigestor (PBKDF2) for login password hashing.
 find_package(Qt6 REQUIRED COMPONENTS Widgets Charts Sql Network)
 
+add_library(ExpenseCore STATIC
+        Expense.h
+        ExpenseBuilder.h
+        ExpenseRepository.h
+        ExpenseRepository.cpp
+        ExpenseValidation.h
+        ExpenseValidation.cpp
+        ExpenseSource.h
+        ExpenseSource.cpp
+        ExpenseCommand.h
+        ExpenseCommand.cpp
+        ExpenseController.h
+        ExpenseController.cpp
+)
+target_include_directories(ExpenseCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ExpenseCore PUBLIC Qt6::Sql Qt6::Network)
+
 add_executable(Financial_Assistant
         main.cpp
         Expense.h
@@ -25,8 +42,6 @@ add_executable(Financial_Assistant
         AppConfig.cpp
         ChartFactory.h
         ChartFactory.cpp
-        ExpenseRepository.h
-        ExpenseRepository.cpp
         ChartDataBuilder.h
         ChartDataBuilder.cpp
         ChartView.h
@@ -41,6 +56,17 @@ target_link_libraries(Financial_Assistant
         PRIVATE
         Qt6::Widgets
         Qt6::Charts
-        Qt6::Sql
-        Qt6::Network
+        ExpenseCore
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(ExpensePatternTests
+            tests/ExpensePatternTests.cpp
+            AddExpenseDialog.h
+            AddExpenseDialog.cpp
+    )
+    target_link_libraries(ExpensePatternTests PRIVATE ExpenseCore Qt6::Widgets)
+    add_test(NAME ExpensePatterns COMMAND ExpensePatternTests)
+    set_tests_properties(ExpensePatterns PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

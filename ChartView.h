@@ -20,8 +20,8 @@ class QChartView;  // Qt 6 keeps the chart classes in the global namespace
  * The widget is a pure consumer of data: callers hand it a
  * std::vector<Expense> via setExpenses(), and it draws whatever it is given.
  * It contains no SQL and does not know about the database. When the user asks
- * to import a CSV it merely emits importCsvRequested() and lets the owner
- * (which holds the repository) do the actual work, then call setExpenses()
+ * to import a CSV it merely emits importCsvRequested() and lets the controller
+ * (which holds the repository) do the actual work, then notify setExpenses()
  * again. This keeps the data/logic/UI layers cleanly separated.
  */
 class ChartView : public QWidget {

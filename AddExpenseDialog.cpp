@@ -9,6 +9,9 @@
 #include <QMessageBox>
 #include <QVBoxLayout>
 
+#include "ExpenseBuilder.h"
+#include "ExpenseValidation.h"
+
 namespace {
 // ---- Named constants (no magic numbers) -----------------------------------
 const QString    kUiDateFormat  = QStringLiteral("yyyy-MM-dd");
@@ -59,23 +62,22 @@ AddExpenseDialog::AddExpenseDialog(const QStringList& existingCategories, QWidge
 
 void AddExpenseDialog::validateAndAccept() {
     const QString category = m_categoryCombo->currentText().trimmed();
-    if (category.isEmpty()) {
-        QMessageBox::warning(this, tr("Missing category"),
-                             tr("Please choose or type a category."));
-        return;  // keep the dialog open so the user can fix it
-    }
-    if (m_amountSpin->value() <= 0.0) {
-        QMessageBox::warning(this, tr("Invalid amount"),
-                             tr("The amount must be greater than zero."));
+    const ExpenseInput input{m_dateEdit->date().toString(Qt::ISODate), category,
+                             QString::number(m_amountSpin->value(), 'f', kAmountDecimals),
+                             m_noteEdit->text().trimmed()};
+    QString error;
+    if (!makeManualValidationChain()->validate(input, error)) {
+        QMessageBox::warning(this, category.isEmpty() ? tr("Missing category")
+                                                     : tr("Invalid amount"), error);
         return;
     }
 
-    // All good: build the result. id stays 0 -> the database assigns the real id.
-    m_result.id       = 0;
-    m_result.date     = m_dateEdit->date();
-    m_result.category = category;
-    m_result.amount   = m_amountSpin->value();
-    m_result.note     = m_noteEdit->text().trimmed();
+    m_result = ExpenseBuilder()
+                   .date(m_dateEdit->date())
+                   .category(category)
+                   .amount(m_amountSpin->value())
+                   .note(input.note)
+                   .build();
 
     accept();
 }

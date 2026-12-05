@@ -6,17 +6,14 @@
 
 #include <QCryptographicHash>
 #include <QDate>
-#include <QFile>
 #include <QPasswordDigestor>
 #include <QRandomGenerator>
 #include <QSqlError>
 #include <QSqlQuery>
-#include <QTextStream>
 #include <QVariant>
 
 namespace {
 // ---- Named constants (no "magic" literals scattered in the code) ----------
-constexpr int    kCsvColumnCount   = 4;                 // date, category, amount, note
 const QString    kDateFormat       = QStringLiteral("yyyy-MM-dd");
 const QString    kConnPrefix       = QStringLiteral("expense_conn_");
 constexpr int    kPbkdf2Iterations = 100000;
@@ -178,6 +175,12 @@ int ExpenseRepository::login(const QString& username, const QString& password) {
 
 std::vector<Expense> ExpenseRepository::getAll() {
     std::vector<Expense> expenses;
+    getAll(expenses);
+    return expenses;
+}
+
+bool ExpenseRepository::getAll(std::vector<Expense>& expenses) {
+    expenses.clear();
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral(
         "SELECT id, date, category, amount, note FROM expenses "
@@ -185,7 +188,7 @@ std::vector<Expense> ExpenseRepository::getAll() {
     query.bindValue(QStringLiteral(":uid"), m_userId);
     if (!query.exec()) {
         setError(QStringLiteral("select expenses"), query.lastError().text());
-        return expenses;
+        return false;
     }
 
     while (query.next()) {
@@ -197,7 +200,7 @@ std::vector<Expense> ExpenseRepository::getAll() {
                                .note(query.value(4).toString())
                                .build());
     }
-    return expenses;
+    return true;
 }
 
 bool ExpenseRepository::add(Expense& expense) {
@@ -248,7 +251,33 @@ bool ExpenseRepository::remove(int id) {
         setError(QStringLiteral("delete expense"), query.lastError().text());
         return false;
     }
+    if (query.numRowsAffected() != 1) {
+        setError(QStringLiteral("delete expense"),
+                 QStringLiteral("The expense does not exist for the current user."));
+        return false;
+    }
     return true;
+}
+
+bool ExpenseRepository::beginTransaction() {
+    if (m_db.transaction())
+        return true;
+    setError(QStringLiteral("begin transaction"), m_db.lastError().text());
+    return false;
+}
+
+bool ExpenseRepository::commitTransaction() {
+    if (m_db.commit())
+        return true;
+    setError(QStringLiteral("commit transaction"), m_db.lastError().text());
+    return false;
+}
+
+bool ExpenseRepository::rollbackTransaction() {
+    if (m_db.rollback())
+        return true;
+    setError(QStringLiteral("rollback transaction"), m_db.lastError().text());
+    return false;
 }
 
 bool ExpenseRepository::isEmpty() {
@@ -282,125 +311,6 @@ int ExpenseRepository::seedSampleData() {
             ++inserted;
     }
     return inserted;
-}
-
-// ---------------------------------------------------------------------------
-// CSV import
-// ---------------------------------------------------------------------------
-
-namespace {
-/**
- * @brief Split one CSV line into fields, honouring double-quoted values.
- *
- * Handles commas inside quotes and the "" escape for a literal quote. Kept
- * intentionally small — enough for well-formed export files.
- */
-QStringList parseCsvLine(const QString& line) {
-    QStringList fields;
-    QString current;
-    bool inQuotes = false;
-
-    for (int i = 0; i < line.size(); ++i) {
-        const QChar c = line.at(i);
-        if (inQuotes) {
-            if (c == QLatin1Char('"')) {
-                // A doubled quote ("") means one literal quote character.
-                if (i + 1 < line.size() && line.at(i + 1) == QLatin1Char('"')) {
-                    current.append(QLatin1Char('"'));
-                    ++i;
-                } else {
-                    inQuotes = false;
-                }
-            } else {
-                current.append(c);
-            }
-        } else {
-            if (c == QLatin1Char('"')) {
-                inQuotes = true;
-            } else if (c == QLatin1Char(',')) {
-                fields.append(current);
-                current.clear();
-            } else {
-                current.append(c);
-            }
-        }
-    }
-    fields.append(current);
-    return fields;
-}
-}  // namespace
-
-int ExpenseRepository::importCsv(const QString& filePath, QStringList* skippedLog,
-                                 std::vector<int>* importedIds) {
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        setError(QStringLiteral("open CSV"), file.errorString());
-        return -1;
-    }
-
-    QTextStream in(&file);
-    int imported  = 0;
-    int lineNo    = 0;
-    bool headerSkipped = false;
-
-    while (!in.atEnd()) {
-        const QString rawLine = in.readLine();
-        ++lineNo;
-
-        if (rawLine.trimmed().isEmpty())
-            continue;  // ignore blank lines silently
-
-        // The first non-empty line is the header row (date,category,amount,note).
-        if (!headerSkipped) {
-            headerSkipped = true;
-            continue;
-        }
-
-        const QStringList fields = parseCsvLine(rawLine);
-        if (fields.size() < kCsvColumnCount) {
-            if (skippedLog)
-                skippedLog->append(
-                    QStringLiteral("Line %1: expected %2 columns, got %3")
-                        .arg(lineNo).arg(kCsvColumnCount).arg(fields.size()));
-            continue;
-        }
-
-        // Validate date.
-        const QDate date = QDate::fromString(fields.at(0).trimmed(), kDateFormat);
-        if (!date.isValid()) {
-            if (skippedLog)
-                skippedLog->append(QStringLiteral("Line %1: invalid date '%2'")
-                                       .arg(lineNo).arg(fields.at(0).trimmed()));
-            continue;
-        }
-
-        // Validate amount (must be numeric and non-negative).
-        bool amountOk = false;
-        const double amount = fields.at(2).trimmed().toDouble(&amountOk);
-        if (!amountOk || amount < 0.0) {
-            if (skippedLog)
-                skippedLog->append(QStringLiteral("Line %1: invalid amount '%2'")
-                                       .arg(lineNo).arg(fields.at(2).trimmed()));
-            continue;
-        }
-
-        Expense e = ExpenseBuilder()
-                        .date(date)
-                        .category(fields.at(1).trimmed())
-                        .amount(amount)
-                        .note(fields.at(3).trimmed())
-                        .build();
-
-        if (add(e)) {
-            ++imported;
-            if (importedIds)
-                importedIds->push_back(e.id);
-        } else if (skippedLog) {
-            skippedLog->append(QStringLiteral("Line %1: database insert failed")
-                                   .arg(lineNo));
-        }
-    }
-    return imported;
 }
 
 void ExpenseRepository::setError(const QString& context, const QString& detail) {
